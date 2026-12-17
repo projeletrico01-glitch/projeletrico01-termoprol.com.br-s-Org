@@ -11,15 +11,19 @@ import {
   FileText,
   Layers,
   Sparkles,
-  Monitor
+  Monitor,
+  FolderOpen,
+  Save
 } from 'lucide-react';
 import { ProjectData } from '../types';
 
-export type AppViewMode = 'workstation' | 'list' | 'diagram';
+export type AppViewMode = 'workstation' | 'list' | 'diagram' | 'projects';
 
 interface HeaderProps {
   project: ProjectData;
+  savedProjectsCount?: number;
   onUpdateProjectInfo: (fields: Partial<ProjectData>) => void;
+  onSaveProjectSnapshot?: () => void;
   onNewCable: () => void;
   onExportPDF: () => void;
   onExportDiagramPDF?: () => void;
@@ -36,7 +40,9 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   project,
+  savedProjectsCount = 1,
   onUpdateProjectInfo,
+  onSaveProjectSnapshot,
   onNewCable,
   onExportPDF,
   onExportDiagramPDF,
@@ -91,7 +97,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Zone 2: Project Metadata Input */}
+          {/* Zone 2: Project Metadata Input & Quick Save */}
           <div className="flex items-center gap-2 flex-1 max-w-md mx-2">
             <div className="relative w-full">
               <input
@@ -100,9 +106,20 @@ export const Header: React.FC<HeaderProps> = ({
                 onChange={(e) => onUpdateProjectInfo({ projectName: e.target.value })}
                 placeholder="Nome do projeto (ex.: Linha de Envase 02)"
                 className="w-full bg-slate-800/90 hover:bg-slate-800 focus:bg-slate-850 text-white text-sm px-3 py-1.5 rounded-md border border-slate-700 focus:border-sky-500 focus:ring-1 focus:ring-sky-500 focus:outline-none transition-all placeholder:text-slate-500"
-                title="Nome do Projeto Atual"
+                title="Nome do Projeto Atual (salvo automaticamente na biblioteca)"
               />
             </div>
+            {onSaveProjectSnapshot && (
+              <button
+                type="button"
+                onClick={onSaveProjectSnapshot}
+                className="bg-emerald-600/90 hover:bg-emerald-500 text-white px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+                title="Salvar projeto atual na lista de Projetos Salvos"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Salvar</span>
+              </button>
+            )}
           </div>
 
           {/* Zone 3: Navigation Views & Primary Actions */}
@@ -147,6 +164,28 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <Layers className="w-3.5 h-3.5" />
                 <span>Diagrama</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeView('projects')}
+                className={`px-3 py-1.5 rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeView === 'projects'
+                    ? 'bg-emerald-600 text-white shadow-sm font-semibold'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+                title="Local onde ficam salvos todos os seus projetos"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>Projetos</span>
+                <span
+                  className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
+                    activeView === 'projects'
+                      ? 'bg-emerald-800/70 text-white'
+                      : 'bg-slate-700 text-sky-300'
+                  }`}
+                >
+                  {savedProjectsCount}
+                </span>
               </button>
             </div>
 

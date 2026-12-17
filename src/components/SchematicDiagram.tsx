@@ -25,9 +25,19 @@ import {
   Check,
   FileText,
   Printer,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Tag,
+  SlidersHorizontal
 } from 'lucide-react';
 import { PRESET_LINE_COLORS } from '../constants/cableTypes';
+
+const BADGE_SCALE_PRESETS = [
+  { label: 'Compacta', scale: 0.75 },
+  { label: 'Padrão', scale: 1.0 },
+  { label: 'Média', scale: 1.25 },
+  { label: 'Grande', scale: 1.5 },
+  { label: 'Extra Grande', scale: 1.8 },
+];
 
 interface SchematicDiagramProps {
   cables: Cable[];
@@ -38,6 +48,10 @@ interface SchematicDiagramProps {
   symbolScale?: number;
   nodeScales?: Record<string, number>;
   nodePositions?: Record<string, { x: number; y: number }>;
+  showGaugeInDiagram?: boolean;
+  badgeScale?: number;
+  badgeWidth?: number;
+  badgeHeight?: number;
   projectName?: string;
   onChangeDefaultShape?: (shape: NodeShape) => void;
   onChangeNodeShape?: (nodeName: string, shape: NodeShape) => void;
@@ -47,6 +61,16 @@ interface SchematicDiagramProps {
   onChangeCablePorts?: (cableId: string, sourcePort: PortPosition, targetPort: PortPosition) => void;
   onChangeCableColor?: (cableId: string, color: string | undefined) => void;
   onChangeCableLineStyle?: (cableId: string, style: 'solid' | 'dashed' | 'dotted') => void;
+  onChangeShowGauge?: (show: boolean) => void;
+  onChangeBadgeDimensions?: (dims: {
+    badgeScale?: number;
+    badgeWidth?: number;
+    badgeHeight?: number;
+  }) => void;
+  onChangeCableBadgeDimensions?: (
+    cableId: string,
+    dims: { badgeScale?: number; badgeWidth?: number; badgeHeight?: number }
+  ) => void;
   onExportDiagramPDF?: () => void;
   isFullPage?: boolean;
 }
@@ -62,6 +86,10 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
   symbolScale = 0.85,
   nodeScales = {},
   nodePositions: externalPositions = {},
+  showGaugeInDiagram = true,
+  badgeScale = 1.0,
+  badgeWidth,
+  badgeHeight,
   projectName,
   isFullPage = false,
   onChangeDefaultShape,
@@ -72,6 +100,9 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
   onChangeCablePorts,
   onChangeCableColor,
   onChangeCableLineStyle,
+  onChangeShowGauge,
+  onChangeBadgeDimensions,
+  onChangeCableBadgeDimensions,
   onExportDiagramPDF,
 }) => {
   const [viewMode, setViewMode] = useState<'topology' | 'blocks'>('topology');
@@ -81,6 +112,7 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
   const [highlightNode, setHighlightNode] = useState<string | null>(null);
   const [showShapeMenu, setShowShapeMenu] = useState(false);
   const [showScaleMenu, setShowScaleMenu] = useState(false);
+  const [showBadgeMenu, setShowBadgeMenu] = useState(false);
 
   // Custom node positions
   const [nodePositions, setNodePositions] = useState<Record<string, { x: number; y: number }>>(
@@ -97,6 +129,7 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const shapeMenuRef = useRef<HTMLDivElement>(null);
   const scaleMenuRef = useRef<HTMLDivElement>(null);
+  const badgeMenuRef = useRef<HTMLDivElement>(null);
 
   const draggingRef = useRef<{ 
     id: string; 
@@ -115,6 +148,9 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
       }
       if (scaleMenuRef.current && !scaleMenuRef.current.contains(e.target as Node)) {
         setShowScaleMenu(false);
+      }
+      if (badgeMenuRef.current && !badgeMenuRef.current.contains(e.target as Node)) {
+        setShowBadgeMenu(false);
       }
     };
     document.addEventListener('mousedown', handleDown);
@@ -141,8 +177,23 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
       symbolScale,
       nodeScales,
       nodePositions,
+      showGaugeInDiagram,
+      badgeScale,
+      badgeWidth,
+      badgeHeight,
     });
-  }, [displayCables, defaultShape, nodeShapes, symbolScale, nodeScales, nodePositions]);
+  }, [
+    displayCables,
+    defaultShape,
+    nodeShapes,
+    symbolScale,
+    nodeScales,
+    nodePositions,
+    showGaugeInDiagram,
+    badgeScale,
+    badgeWidth,
+    badgeHeight,
+  ]);
 
   const equipmentNodes = layout.nodes;
   const wireRoutes = layout.wireRoutes;
@@ -310,12 +361,19 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
         width: 56,
         height: 17,
         fontSize: 8.5,
+        gaugeFontSize: 7.2,
+        showGauge: false,
       };
+      const showGaugeText = badge.showGauge && Boolean(cable.gauge?.trim());
+      const codeY = showGaugeText ? -badge.height * 0.16 + badge.fontSize * 0.35 : badge.fontSize * 0.35;
+      const gaugeY = badge.height * 0.24 + badge.gaugeFontSize * 0.35;
       svgString += `  <g transform="translate(${badge.x}, ${badge.y})">
     <rect x="${-badge.width / 2}" y="${-badge.height / 2}" width="${badge.width}" height="${badge.height}" rx="3.5" fill="#ffffff" stroke="${wireColor}" stroke-width="1.3"/>
-    <text x="0" y="3.2" text-anchor="middle" font-size="${badge.fontSize}" font-family="JetBrains Mono, monospace" font-weight="bold" fill="#0f172a">${cable.code}</text>
-  </g>
-`;
+    <text x="0" y="${codeY.toFixed(2)}" text-anchor="middle" font-size="${badge.fontSize}" font-family="JetBrains Mono, monospace" font-weight="bold" fill="#0f172a">${cable.code}</text>`;
+      if (showGaugeText) {
+        svgString += `\n    <text x="0" y="${gaugeY.toFixed(2)}" text-anchor="middle" font-size="${badge.gaugeFontSize}" font-family="Plus Jakarta Sans, sans-serif" font-weight="600" fill="#475569">${cable.gauge}</text>`;
+      }
+      svgString += `\n  </g>\n`;
     });
 
     nodes.forEach((n) => {
@@ -522,6 +580,153 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
             </button>
           </div>
 
+          {/* Toggle Gauge (Bitola) Visibility */}
+          {onChangeShowGauge && (
+            <button
+              type="button"
+              onClick={() => onChangeShowGauge(!showGaugeInDiagram)}
+              className={`border text-xs font-medium px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer ${
+                showGaugeInDiagram
+                  ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'
+                  : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-600'
+              }`}
+              title="Mostrar ou ocultar a bitola do cabo na caixa de identificação do diagrama"
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span>Bitola: {showGaugeInDiagram ? 'Visível' : 'Oculta'}</span>
+            </button>
+          )}
+
+          {/* Identification Box Dimension Controls */}
+          {onChangeBadgeDimensions && (
+            <div className="relative" ref={badgeMenuRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBadgeMenu(!showBadgeMenu);
+                  setShowScaleMenu(false);
+                  setShowShapeMenu(false);
+                }}
+                className="bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Alterar dimensão (largura, altura e escala) das caixas de identificação dos circuitos"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Caixa ID:</span>
+                <span className="font-semibold text-slate-900">
+                  {badgeWidth || badgeHeight
+                    ? `${badgeWidth ?? 'Auto'}×${badgeHeight ?? 'Auto'}`
+                    : `${Math.round((badgeScale || 1.0) * 100)}%`}
+                </span>
+              </button>
+
+              {showBadgeMenu && (
+                <div className="absolute right-0 mt-1 w-72 bg-white border border-slate-200 rounded-xl shadow-xl p-3 z-50 text-xs space-y-3 animate-in fade-in zoom-in-95">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                      Dimensão da Caixa ID
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeBadgeDimensions({
+                          badgeScale: 1.0,
+                          badgeWidth: undefined,
+                          badgeHeight: undefined,
+                        })
+                      }
+                      className="text-[11px] text-sky-600 hover:text-sky-800 font-semibold cursor-pointer"
+                    >
+                      Restaurar Auto
+                    </button>
+                  </div>
+
+                  {/* Presets */}
+                  <div>
+                    <div className="text-[11px] text-slate-500 font-medium mb-1.5">
+                      Escala Geral das Caixas:
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {BADGE_SCALE_PRESETS.map((p) => {
+                        const isSelected =
+                          !badgeWidth && !badgeHeight && Math.abs((badgeScale || 1.0) - p.scale) < 0.05;
+                        return (
+                          <button
+                            key={p.scale}
+                            type="button"
+                            onClick={() =>
+                              onChangeBadgeDimensions({
+                                badgeScale: p.scale,
+                                badgeWidth: undefined,
+                                badgeHeight: undefined,
+                              })
+                            }
+                            className={`px-2 py-1 rounded border text-[11px] font-medium transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-indigo-600 text-white border-indigo-600 font-semibold'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {Math.round(p.scale * 100)}%
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Custom Width Slider */}
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="font-medium text-slate-700">Largura (px):</span>
+                      <span className="font-mono font-semibold text-slate-900">
+                        {badgeWidth ? `${badgeWidth} px` : 'Automática'}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={45}
+                      max={200}
+                      step={2}
+                      value={badgeWidth ?? 78}
+                      onChange={(e) =>
+                        onChangeBadgeDimensions({
+                          badgeScale,
+                          badgeWidth: Number(e.target.value),
+                          badgeHeight,
+                        })
+                      }
+                      className="w-full accent-indigo-600 cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Custom Height Slider */}
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="font-medium text-slate-700">Altura (px):</span>
+                      <span className="font-mono font-semibold text-slate-900">
+                        {badgeHeight ? `${badgeHeight} px` : 'Automática'}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={18}
+                      max={72}
+                      step={1}
+                      value={badgeHeight ?? (showGaugeInDiagram ? 28 : 18)}
+                      onChange={(e) =>
+                        onChangeBadgeDimensions({
+                          badgeScale,
+                          badgeWidth,
+                          badgeHeight: Number(e.target.value),
+                        })
+                      }
+                      className="w-full accent-indigo-600 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Symbol Size Scale Dropdown */}
           <div className="relative" ref={scaleMenuRef}>
             <button
@@ -529,6 +734,7 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
               onClick={() => {
                 setShowScaleMenu(!showScaleMenu);
                 setShowShapeMenu(false);
+                setShowBadgeMenu(false);
               }}
               className="bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Ajustar escala e tamanho dos símbolos"
@@ -699,6 +905,10 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
                 symbolScale,
                 nodeScales,
                 nodePositions,
+                showGaugeInDiagram,
+                badgeScale,
+                badgeWidth,
+                badgeHeight,
               })
             }
             className="bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -818,7 +1028,7 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
                           setSelectedNodeName(null);
                         }}
                       />
-                      {/* Cable code label badge along wire */}
+                      {/* Cable code + gauge label badge along wire */}
                       {(() => {
                         const badge = route.badge || {
                           x: route.midPoint.x,
@@ -826,7 +1036,14 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
                           width: 56,
                           height: 18,
                           fontSize: 8.5,
+                          gaugeFontSize: 7.2,
+                          showGauge: false,
                         };
+                        const showGaugeText = badge.showGauge && Boolean(cable.gauge?.trim());
+                        const codeY = showGaugeText
+                          ? -badge.height * 0.16 + badge.fontSize * 0.35
+                          : badge.fontSize * 0.35;
+                        const gaugeY = badge.height * 0.24 + (badge.gaugeFontSize || 7.2) * 0.35;
                         return (
                           <g
                             transform={`translate(${badge.x}, ${badge.y})`}
@@ -835,7 +1052,7 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
                               setSelectedCableId(cable.id);
                               setSelectedNodeName(null);
                             }}
-                            className="transition-transform hover:scale-110 cursor-pointer pointer-events-auto"
+                            className="transition-transform hover:scale-105 cursor-pointer pointer-events-auto"
                           >
                             <rect
                               x={-badge.width / 2}
@@ -850,7 +1067,7 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
                             />
                             <text
                               x="0"
-                              y="3"
+                              y={codeY}
                               textAnchor="middle"
                               fontSize={badge.fontSize}
                               fontFamily="JetBrains Mono, monospace"
@@ -859,6 +1076,19 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
                             >
                               {cable.code}
                             </text>
+                            {showGaugeText && (
+                              <text
+                                x="0"
+                                y={gaugeY}
+                                textAnchor="middle"
+                                fontSize={badge.gaugeFontSize || 7.2}
+                                fontFamily="Plus Jakarta Sans, sans-serif"
+                                fontWeight="600"
+                                fill="#475569"
+                              >
+                                {cable.gauge}
+                              </text>
+                            )}
                           </g>
                         );
                       })()}
@@ -974,6 +1204,14 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
                     <div className="font-medium text-slate-900 truncate" title={cable.destination}>
                       {cable.destination}
                     </div>
+                    {(cable.gauge || cable.length > 0) && (
+                      <div className="pt-1 border-t border-slate-100 flex items-center justify-between text-[10px] font-mono text-slate-600">
+                        <span className="font-semibold text-slate-800">
+                          {cable.gauge || '—'}
+                        </span>
+                        <span>{Number(cable.length || 0).toFixed(1)} m</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -1213,6 +1451,104 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
             </div>
           </div>
 
+          {/* Per-Cable Identification Box Dimension Control */}
+          {onChangeCableBadgeDimensions && (
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs bg-white p-2.5 rounded-lg border border-slate-200">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 text-slate-700 font-semibold">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Dimensão desta Caixa ID:</span>
+                </div>
+                {BADGE_SCALE_PRESETS.map((p) => {
+                  const isSelected =
+                    !selectedCable.badgeWidth &&
+                    !selectedCable.badgeHeight &&
+                    selectedCable.badgeScale !== undefined &&
+                    Math.abs(selectedCable.badgeScale - p.scale) < 0.05;
+                  return (
+                    <button
+                      key={p.scale}
+                      type="button"
+                      onClick={() =>
+                        onChangeCableBadgeDimensions(selectedCable.id, {
+                          badgeScale: p.scale,
+                          badgeWidth: undefined,
+                          badgeHeight: undefined,
+                        })
+                      }
+                      className={`px-2 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {Math.round(p.scale * 100)}%
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeCableBadgeDimensions(selectedCable.id, {
+                      badgeScale: undefined,
+                      badgeWidth: undefined,
+                      badgeHeight: undefined,
+                    })
+                  }
+                  className="px-2 py-0.5 rounded border border-dashed border-slate-300 text-[11px] text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Padrão Global
+                </button>
+              </div>
+
+              <div className="flex items-center gap-4 flex-wrap">
+                <label className="flex items-center gap-2 text-[11px] text-slate-700">
+                  <span className="font-medium">Largura:</span>
+                  <input
+                    type="range"
+                    min={45}
+                    max={220}
+                    step={2}
+                    value={selectedCable.badgeWidth ?? badgeWidth ?? 78}
+                    onChange={(e) =>
+                      onChangeCableBadgeDimensions(selectedCable.id, {
+                        badgeScale: selectedCable.badgeScale,
+                        badgeWidth: Number(e.target.value),
+                        badgeHeight: selectedCable.badgeHeight,
+                      })
+                    }
+                    className="w-24 accent-indigo-600 cursor-pointer"
+                  />
+                  <span className="font-mono w-11 text-right">
+                    {selectedCable.badgeWidth ? `${selectedCable.badgeWidth}px` : 'Auto'}
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2 text-[11px] text-slate-700">
+                  <span className="font-medium">Altura:</span>
+                  <input
+                    type="range"
+                    min={18}
+                    max={72}
+                    step={1}
+                    value={selectedCable.badgeHeight ?? badgeHeight ?? (showGaugeInDiagram ? 28 : 18)}
+                    onChange={(e) =>
+                      onChangeCableBadgeDimensions(selectedCable.id, {
+                        badgeScale: selectedCable.badgeScale,
+                        badgeWidth: selectedCable.badgeWidth,
+                        badgeHeight: Number(e.target.value),
+                      })
+                    }
+                    className="w-24 accent-indigo-600 cursor-pointer"
+                  />
+                  <span className="font-mono w-11 text-right">
+                    {selectedCable.badgeHeight ? `${selectedCable.badgeHeight}px` : 'Auto'}
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+
           {/* Departure & Arrival Ports Control */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs bg-white p-2.5 rounded-lg border border-slate-200">
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -1360,7 +1696,14 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
                       width: 56,
                       height: 16,
                       fontSize: 8.5,
+                      gaugeFontSize: 7.2,
+                      showGauge: false,
                     };
+                    const showGaugeText = badge.showGauge && Boolean(cable.gauge?.trim());
+                    const codeY = showGaugeText
+                      ? -badge.height * 0.16 + badge.fontSize * 0.35
+                      : badge.fontSize * 0.35;
+                    const gaugeY = badge.height * 0.24 + (badge.gaugeFontSize || 7.2) * 0.35;
 
                     return (
                       <g key={cable.id}>
@@ -1398,7 +1741,7 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
                           />
                           <text
                             x="0"
-                            y="3"
+                            y={codeY}
                             textAnchor="middle"
                             fontSize={badge.fontSize}
                             fontFamily="JetBrains Mono, monospace"
@@ -1407,6 +1750,19 @@ export const SchematicDiagram: React.FC<SchematicDiagramProps> = ({
                           >
                             {cable.code}
                           </text>
+                          {showGaugeText && (
+                            <text
+                              x="0"
+                              y={gaugeY}
+                              textAnchor="middle"
+                              fontSize={badge.gaugeFontSize || 7.2}
+                              fontFamily="Plus Jakarta Sans, sans-serif"
+                              fontWeight="600"
+                              fill="#475569"
+                            >
+                              {cable.gauge}
+                            </text>
+                          )}
                         </g>
                       </g>
                     );

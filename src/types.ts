@@ -39,11 +39,15 @@ export interface Cable {
   targetPort?: PortPosition;
   lineColor?: string;
   lineStyle?: 'solid' | 'dashed' | 'dotted';
+  badgeScale?: number;
+  badgeWidth?: number;
+  badgeHeight?: number;
   createdAt?: string;
   updatedAt?: string;
 }
 
 export interface ProjectData {
+  id?: string;
   projectName: string;
   projectCode?: string;
   author?: string;
@@ -54,6 +58,11 @@ export interface ProjectData {
   symbolScale?: number;
   nodeScales?: Record<string, number>;
   nodePositions?: Record<string, { x: number; y: number }>;
+  showGaugeInDiagram?: boolean;
+  badgeScale?: number;
+  badgeWidth?: number;
+  badgeHeight?: number;
+  createdAt?: string;
   updatedAt?: string;
   exportedAt?: string;
 }

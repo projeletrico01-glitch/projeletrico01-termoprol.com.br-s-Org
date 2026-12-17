@@ -60,7 +60,13 @@ function resolveNonOverlappingCircuitBadges(
   wireRoutes: LayoutWireRoute[],
   nodes: LayoutEquipmentNode[],
   symbolScale = 0.85,
-  pairIndices: Map<string, { index: number; total: number }>
+  pairIndices: Map<string, { index: number; total: number }>,
+  badgeOptions: {
+    showGaugeInDiagram?: boolean;
+    badgeScale?: number;
+    badgeWidth?: number;
+    badgeHeight?: number;
+  } = {}
 ): void {
   const nodeBoxes: BoundingBox[] = nodes.map((n) => ({
     x1: n.x,
@@ -70,17 +76,53 @@ function resolveNonOverlappingCircuitBadges(
   }));
 
   const placedBadges: BoundingBox[] = [];
+  const showGaugeGlobal = badgeOptions.showGaugeInDiagram !== false;
+  const globalBadgeScale = badgeOptions.badgeScale ?? 1.0;
 
   wireRoutes.forEach((wr) => {
-    const { cable, route, origNode, destNode } = wr;
-    const pairKey = `${origNode.name}-->${destNode.name}`;
+    const { cable, route } = wr;
     const pairInfo = pairIndices.get(cable.id) || { index: 0, total: 1 };
     const { index, total } = pairInfo;
 
-    const badgeScale = Math.max(0.65, Math.min(1.05, symbolScale || 0.85));
-    const badgeW = Math.max(46, Math.round((cable.code.length * 7.0 + 14) * badgeScale));
-    const badgeH = Math.max(15, Math.round(18 * badgeScale));
-    const badgeFontSize = Math.max(7.0, Math.round(8.5 * badgeScale));
+    const hasGauge = showGaugeGlobal && Boolean(cable.gauge && cable.gauge.trim());
+    const effectiveBadgeScale = Math.max(
+      0.55,
+      Math.min(
+        2.2,
+        (cable.badgeScale ?? globalBadgeScale) * Math.max(0.75, Math.min(1.15, symbolScale || 0.85))
+      )
+    );
+
+    const codeLen = (cable.code || '').length;
+    const gaugeLen = hasGauge ? cable.gauge.trim().length : 0;
+    const maxTextWidthEstimate = Math.max(codeLen * 7.0, gaugeLen * 5.8);
+
+    const autoBadgeW = hasGauge
+      ? Math.max(58, Math.round((maxTextWidthEstimate + 16) * effectiveBadgeScale))
+      : Math.max(46, Math.round((codeLen * 7.0 + 14) * effectiveBadgeScale));
+    const autoBadgeH = hasGauge
+      ? Math.max(24, Math.round(28 * effectiveBadgeScale))
+      : Math.max(15, Math.round(18 * effectiveBadgeScale));
+
+    const customW = cable.badgeWidth ?? badgeOptions.badgeWidth;
+    const customH = cable.badgeHeight ?? badgeOptions.badgeHeight;
+
+    const badgeW = customW ? Math.max(36, Math.min(260, Math.round(customW))) : autoBadgeW;
+    const badgeH = customH ? Math.max(14, Math.min(100, Math.round(customH))) : autoBadgeH;
+
+    // Scale font proportionally if user manually resized the box
+    const widthRatio = customW ? badgeW / Math.max(1, autoBadgeW) : 1;
+    const heightRatio = customH ? badgeH / Math.max(1, autoBadgeH) : 1;
+    const dimScale = Math.max(0.7, Math.min(1.65, Math.min(widthRatio, heightRatio)));
+
+    const badgeFontSize = Math.max(
+      6.5,
+      Math.min(16, Math.round(8.5 * effectiveBadgeScale * dimScale * 10) / 10)
+    );
+    const gaugeFontSize = Math.max(
+      5.8,
+      Math.min(14, Math.round(7.2 * effectiveBadgeScale * dimScale * 10) / 10)
+    );
 
     // Stagger preferred base T according to parallel wire index
     let preferredT = 0.5;
@@ -93,7 +135,7 @@ function resolveNonOverlappingCircuitBadges(
     }
 
     const tOffsets = [0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24, 0.32, -0.32];
-    const normalOffsets = [0, 14, -14, 26, -26, 38, -38, 50, -50];
+    const normalOffsets = [0, 16, -16, 30, -30, 44, -44, 58, -58, 72, -72];
 
     interface Candidate {
       x: number;
@@ -162,11 +204,11 @@ function resolveNonOverlappingCircuitBadges(
         });
 
         // If candidate has zero collisions and small offset, pick immediately
-        if (totalCollisions === 0 && Math.abs(d) <= 14) {
+        if (totalCollisions === 0 && Math.abs(d) <= 16) {
           break;
         }
       }
-      if (candidates.some((c) => c.collisionCount === 0 && Math.abs(c.offset) <= 14)) {
+      if (candidates.some((c) => c.collisionCount === 0 && Math.abs(c.offset) <= 16)) {
         break;
       }
     }
@@ -182,6 +224,8 @@ function resolveNonOverlappingCircuitBadges(
       width: badgeW,
       height: badgeH,
       fontSize: badgeFontSize,
+      gaugeFontSize,
+      showGauge: hasGauge,
     };
     route.midPoint = {
       x: route.badge.x,
@@ -198,6 +242,10 @@ export function computeDiagramLayout(
     symbolScale?: number;
     nodeScales?: Record<string, number>;
     nodePositions?: Record<string, { x: number; y: number }>;
+    showGaugeInDiagram?: boolean;
+    badgeScale?: number;
+    badgeWidth?: number;
+    badgeHeight?: number;
   } = {}
 ): {
   nodes: LayoutEquipmentNode[];
@@ -217,6 +265,10 @@ export function computeDiagramLayout(
     symbolScale = 0.85,
     nodeScales = {},
     nodePositions = {},
+    showGaugeInDiagram = true,
+    badgeScale = 1.0,
+    badgeWidth,
+    badgeHeight,
   } = config;
 
   if (cables.length === 0) {
@@ -383,7 +435,12 @@ export function computeDiagramLayout(
   });
 
   // Resolve circuit badges so they NEVER overlap any circuit badge or node
-  resolveNonOverlappingCircuitBadges(wireRoutes, nodes, symbolScale, pairIndices);
+  resolveNonOverlappingCircuitBadges(wireRoutes, nodes, symbolScale, pairIndices, {
+    showGaugeInDiagram,
+    badgeScale,
+    badgeWidth,
+    badgeHeight,
+  });
 
   // 3. Compute tight bounding box
   let minX = Infinity;
@@ -399,10 +456,15 @@ export function computeDiagramLayout(
   });
 
   wireRoutes.forEach((wr) => {
-    minX = Math.min(minX, wr.route.start.x, wr.route.end.x, wr.route.midPoint.x);
-    minY = Math.min(minY, wr.route.start.y, wr.route.end.y, wr.route.midPoint.y);
-    maxX = Math.max(maxX, wr.route.start.x, wr.route.end.x, wr.route.midPoint.x);
-    maxY = Math.max(maxY, wr.route.start.y, wr.route.end.y, wr.route.midPoint.y);
+    const b = wr.route.badge;
+    const bMinX = b ? b.x - b.width / 2 : wr.route.midPoint.x;
+    const bMaxX = b ? b.x + b.width / 2 : wr.route.midPoint.x;
+    const bMinY = b ? b.y - b.height / 2 : wr.route.midPoint.y;
+    const bMaxY = b ? b.y + b.height / 2 : wr.route.midPoint.y;
+    minX = Math.min(minX, wr.route.start.x, wr.route.end.x, bMinX);
+    minY = Math.min(minY, wr.route.start.y, wr.route.end.y, bMinY);
+    maxX = Math.max(maxX, wr.route.start.x, wr.route.end.x, bMaxX);
+    maxY = Math.max(maxY, wr.route.start.y, wr.route.end.y, bMaxY);
   });
 
   if (!isFinite(minX)) {
@@ -435,6 +497,10 @@ export function exportDiagramToSVG(
     symbolScale?: number;
     nodeScales?: Record<string, number>;
     nodePositions?: Record<string, { x: number; y: number }>;
+    showGaugeInDiagram?: boolean;
+    badgeScale?: number;
+    badgeWidth?: number;
+    badgeHeight?: number;
   } = {}
 ): void {
   const { nodes, wireRoutes, bounds } = computeDiagramLayout(cables, config);
@@ -485,11 +551,20 @@ export function exportDiagramToSVG(
       width: 58,
       height: 17,
       fontSize: 8.5,
+      gaugeFontSize: 7.2,
+      showGauge: false,
     };
+    const showGaugeText = badge.showGauge && Boolean(cable.gauge?.trim());
+    const codeY = showGaugeText ? -badge.height * 0.16 + badge.fontSize * 0.35 : badge.fontSize * 0.35;
+    const gaugeY = badge.height * 0.24 + badge.gaugeFontSize * 0.35;
+
     svg += `    <g transform="translate(${badge.x}, ${badge.y})">
       <rect x="${-badge.width / 2}" y="${-badge.height / 2}" width="${badge.width}" height="${badge.height}" rx="3.5" fill="#ffffff" stroke="${wireColor}" stroke-width="1.3"/>
-      <text x="0" y="3.2" text-anchor="middle" font-size="${badge.fontSize}" font-family="JetBrains Mono, monospace" font-weight="bold" fill="#0f172a">${cable.code}</text>
-    </g>\n`;
+      <text x="0" y="${codeY.toFixed(2)}" text-anchor="middle" font-size="${badge.fontSize}" font-family="JetBrains Mono, monospace" font-weight="bold" fill="#0f172a">${cable.code}</text>`;
+    if (showGaugeText) {
+      svg += `\n      <text x="0" y="${gaugeY.toFixed(2)}" text-anchor="middle" font-size="${badge.gaugeFontSize}" font-family="Plus Jakarta Sans, sans-serif" font-weight="600" fill="#475569">${cable.gauge}</text>`;
+    }
+    svg += `\n    </g>\n`;
   });
 
   // Draw nodes

@@ -21,6 +21,10 @@ export const PrintReport: React.FC<PrintReportProps> = ({ project }) => {
       symbolScale: project.symbolScale || 0.85,
       nodeScales: project.nodeScales,
       nodePositions: project.nodePositions,
+      showGaugeInDiagram: project.showGaugeInDiagram !== false,
+      badgeScale: project.badgeScale,
+      badgeWidth: project.badgeWidth,
+      badgeHeight: project.badgeHeight,
     });
   }, [project]);
 
@@ -212,7 +216,14 @@ export const PrintReport: React.FC<PrintReportProps> = ({ project }) => {
                             width: 56,
                             height: 16,
                             fontSize: 8,
+                            gaugeFontSize: 6.8,
+                            showGauge: false,
                           };
+                          const showGaugeText = badge.showGauge && Boolean(cable.gauge?.trim());
+                          const codeY = showGaugeText
+                            ? -badge.height * 0.16 + badge.fontSize * 0.35
+                            : badge.fontSize * 0.35;
+                          const gaugeY = badge.height * 0.24 + (badge.gaugeFontSize || 6.8) * 0.35;
                           return (
                             <g transform={`translate(${badge.x}, ${badge.y})`}>
                               <rect
@@ -227,7 +238,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ project }) => {
                               />
                               <text
                                 x="0"
-                                y="3"
+                                y={codeY}
                                 textAnchor="middle"
                                 fontSize={badge.fontSize}
                                 fontFamily="JetBrains Mono, monospace"
@@ -236,6 +247,19 @@ export const PrintReport: React.FC<PrintReportProps> = ({ project }) => {
                               >
                                 {cable.code}
                               </text>
+                              {showGaugeText && (
+                                <text
+                                  x="0"
+                                  y={gaugeY}
+                                  textAnchor="middle"
+                                  fontSize={badge.gaugeFontSize || 6.8}
+                                  fontFamily="Plus Jakarta Sans, sans-serif"
+                                  fontWeight="600"
+                                  fill="#475569"
+                                >
+                                  {cable.gauge}
+                                </text>
+                              )}
                             </g>
                           );
                         })()}

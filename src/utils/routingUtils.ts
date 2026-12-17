@@ -18,6 +18,8 @@ export interface WireRoute {
     width: number;
     height: number;
     fontSize: number;
+    gaugeFontSize: number;
+    showGauge: boolean;
   };
   effectiveSourcePort: 'right' | 'left' | 'top' | 'bottom';
   effectiveTargetPort: 'right' | 'left' | 'top' | 'bottom';
@@ -149,6 +151,8 @@ export function calculateWireRoute(
       width: 56,
       height: 18,
       fontSize: 8.5,
+      gaugeFontSize: 7.2,
+      showGauge: false,
     },
     effectiveSourcePort: sourcePort,
     effectiveTargetPort: targetPort,

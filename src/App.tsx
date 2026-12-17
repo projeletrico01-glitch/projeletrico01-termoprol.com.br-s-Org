@@ -1,12 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Cable, ProjectData } from './types';
 import { SAMPLE_CABLES } from './constants/cableTypes';
-import { 
-  loadProject, 
-  saveProject, 
-  generateNextCode, 
-  exportToCSV, 
-  exportToJSON 
+import {
+  initializeProjectStore,
+  upsertProjectInLibrary,
+  saveProjectsLibrary,
+  setActiveProjectId,
+  createNewProject,
+  normalizeProject,
+  generateNextCode,
+  exportToCSV,
+  exportToJSON,
 } from './utils/storage';
 import { exportProjectToPDF, exportDiagramOnlyToPDF } from './utils/pdfExport';
 import { Header, AppViewMode } from './components/Header';
@@ -14,13 +18,16 @@ import { StatsBar } from './components/StatsBar';
 import { CableForm } from './components/CableForm';
 import { CableTable } from './components/CableTable';
 import { SchematicDiagram } from './components/SchematicDiagram';
+import { ProjectsManager } from './components/ProjectsManager';
 import { ImportModal } from './components/ImportModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PrintReport } from './components/PrintReport';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function App() {
-  const [project, setProject] = useState<ProjectData>(() => loadProject());
+  const [initialStore] = useState(() => initializeProjectStore());
+  const [savedProjects, setSavedProjects] = useState<ProjectData[]>(initialStore.projects);
+  const [project, setProject] = useState<ProjectData>(initialStore.activeProject);
   const [editingCable, setEditingCable] = useState<Cable | null>(null);
   const [activeView, setActiveView] = useState<AppViewMode>('workstation');
   const [activeFilterType, setActiveFilterType] = useState<string>('');
@@ -46,11 +53,17 @@ export default function App() {
     }, 3500);
   }, []);
 
-  // Save changes to localStorage
+  // Save changes to localStorage & Saved Projects Library
   const updateProject = useCallback((updater: (prev: ProjectData) => ProjectData) => {
     setProject((prev) => {
-      const next = updater(prev);
-      saveProject(next);
+      const next = normalizeProject({
+        ...updater(prev),
+        id: prev.id,
+        createdAt: prev.createdAt,
+        updatedAt: new Date().toISOString(),
+      });
+      const nextLibrary = upsertProjectInLibrary(next);
+      setSavedProjects(nextLibrary);
       return next;
     });
   }, []);
@@ -204,6 +217,134 @@ export default function App() {
     }));
   };
 
+  const handleCableBadgeDimensionsChange = (
+    cableId: string,
+    dims: { badgeScale?: number; badgeWidth?: number; badgeHeight?: number }
+  ) => {
+    updateProject((prev) => ({
+      ...prev,
+      cables: prev.cables.map((c) =>
+        c.id === cableId
+          ? {
+              ...c,
+              badgeScale: dims.badgeScale,
+              badgeWidth: dims.badgeWidth,
+              badgeHeight: dims.badgeHeight,
+            }
+          : c
+      ),
+    }));
+  };
+
+  // Saved Projects Library Handlers
+  const handleSaveProjectSnapshot = () => {
+    const nextLibrary = upsertProjectInLibrary(project);
+    setSavedProjects(nextLibrary);
+    showToast(`Projeto "${project.projectName || 'Projeto Principal'}" salvo em Projetos!`);
+  };
+
+  const handleSaveCopyOfCurrent = (customName?: string) => {
+    const baseName = project.projectName?.trim() || 'Projeto';
+    const copy = createNewProject({
+      ...project,
+      id: undefined,
+      projectName: customName || `${baseName} (Cópia)`,
+      createdAt: undefined,
+    });
+    const nextLibrary = upsertProjectInLibrary(copy);
+    setSavedProjects(nextLibrary);
+    setProject(copy);
+    setEditingCable(null);
+    showToast(`Cópia "${copy.projectName}" salva e aberta!`);
+  };
+
+  const handleOpenSavedProject = (projectId: string) => {
+    const found = savedProjects.find((p) => p.id === projectId);
+    if (!found) return;
+    setActiveProjectId(found.id!);
+    setProject(found);
+    setEditingCable(null);
+    setActiveFilterType('');
+    setActiveView('workstation');
+    showToast(`Projeto "${found.projectName || 'Sem Nome'}" aberto!`);
+  };
+
+  const handleCreateNewProject = (withSample = false) => {
+    const count = savedProjects.length + 1;
+    const fresh = createNewProject({
+      projectName: withSample
+        ? `Projeto Exemplo ${count}`
+        : `Novo Projeto ${count}`,
+      cables: withSample ? SAMPLE_CABLES : [],
+    });
+    const nextLibrary = upsertProjectInLibrary(fresh);
+    setSavedProjects(nextLibrary);
+    setProject(fresh);
+    setEditingCable(null);
+    setActiveFilterType('');
+    setActiveView('workstation');
+    showToast(`Projeto "${fresh.projectName}" criado e salvo!`);
+  };
+
+  const handleUpdateSavedProjectMeta = (
+    projectId: string,
+    fields: Pick<ProjectData, 'projectName' | 'projectCode' | 'author' | 'company'>
+  ) => {
+    const updatedList = savedProjects.map((p) =>
+      p.id === projectId
+        ? normalizeProject({ ...p, ...fields, updatedAt: new Date().toISOString() })
+        : p
+    );
+    saveProjectsLibrary(updatedList);
+    setSavedProjects(updatedList);
+    if (project.id === projectId) {
+      setProject((prev) => ({ ...prev, ...fields }));
+    }
+    showToast('Dados do projeto atualizados!');
+  };
+
+  const handleDuplicateSavedProject = (projectId: string) => {
+    const source = savedProjects.find((p) => p.id === projectId);
+    if (!source) return;
+    const copy = createNewProject({
+      ...source,
+      id: undefined,
+      projectName: `${source.projectName || 'Projeto'} (Cópia)`,
+      createdAt: undefined,
+    });
+    const nextLibrary = [copy, ...savedProjects];
+    saveProjectsLibrary(nextLibrary);
+    setSavedProjects(nextLibrary);
+    showToast(`Projeto duplicado como "${copy.projectName}".`);
+  };
+
+  const handleDeleteSavedProject = (projectId: string, projectName: string) => {
+    setConfirmDialog({
+      isOpen: true,
+      title: 'Excluir Projeto Salvo',
+      message: `Deseja excluir permanentemente o projeto "${projectName}" da biblioteca de Projetos Salvos?`,
+      onConfirm: () => {
+        const remaining = savedProjects.filter((p) => p.id !== projectId);
+        if (remaining.length === 0) {
+          const fallback = createNewProject({ projectName: 'Projeto Principal' });
+          saveProjectsLibrary([fallback]);
+          setSavedProjects([fallback]);
+          setProject(fallback);
+          setActiveProjectId(fallback.id!);
+        } else {
+          saveProjectsLibrary(remaining);
+          setSavedProjects(remaining);
+          if (project.id === projectId) {
+            setProject(remaining[0]);
+            setActiveProjectId(remaining[0].id!);
+          }
+        }
+        setEditingCable(null);
+        showToast(`Projeto "${projectName}" excluído.`);
+      },
+    });
+  };
+
   const handleExportCSV = () => {
     if (project.cables.length === 0) {
       showToast('Cadastre ao menos um cabo antes de exportar.', 'info');
@@ -219,9 +360,17 @@ export default function App() {
   };
 
   const handleConfirmImport = (data: ProjectData) => {
-    updateProject(() => data);
+    const imported = createNewProject({
+      ...data,
+      id: undefined,
+      projectName: data.projectName || 'Projeto Importado',
+    });
+    const nextLibrary = upsertProjectInLibrary(imported);
+    setSavedProjects(nextLibrary);
+    setProject(imported);
     setEditingCable(null);
-    showToast(`Backup restaurado! ${data.cables.length} circuitos carregados.`);
+    setActiveView('workstation');
+    showToast(`Backup importado como "${imported.projectName}" (${imported.cables.length} circuitos)!`);
   };
 
   const handleClearAll = () => {
@@ -270,10 +419,12 @@ export default function App() {
       {/* Main Top Header */}
       <Header
         project={project}
+        savedProjectsCount={savedProjects.length}
         onUpdateProjectInfo={handleUpdateProjectInfo}
+        onSaveProjectSnapshot={handleSaveProjectSnapshot}
         onNewCable={() => {
           setEditingCable(null);
-          if (activeView === 'diagram') {
+          if (activeView === 'diagram' || activeView === 'projects') {
             setActiveView('workstation');
           }
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -292,12 +443,14 @@ export default function App() {
 
       {/* Main Workspace Container - Desktop Computer Screen Optimized */}
       <main className="flex-1 w-full max-w-[1920px] mx-auto px-3 sm:px-6 2xl:px-8 py-4 sm:py-6 no-print">
-        {/* Statistics Bar */}
-        <StatsBar
-          cables={project.cables}
-          activeTypeFilter={activeFilterType}
-          onSelectTypeFilter={setActiveFilterType}
-        />
+        {/* Statistics Bar (hidden in Projects library view) */}
+        {activeView !== 'projects' && (
+          <StatsBar
+            cables={project.cables}
+            activeTypeFilter={activeFilterType}
+            onSelectTypeFilter={setActiveFilterType}
+          />
+        )}
 
         {/* View 1: Modo Computador (Estação de Trabalho Dividida Lado a Lado) */}
         {activeView === 'workstation' && (
@@ -343,6 +496,10 @@ export default function App() {
                 symbolScale={project.symbolScale || 0.85}
                 nodeScales={project.nodeScales || {}}
                 nodePositions={project.nodePositions || {}}
+                showGaugeInDiagram={project.showGaugeInDiagram !== false}
+                badgeScale={project.badgeScale ?? 1.0}
+                badgeWidth={project.badgeWidth}
+                badgeHeight={project.badgeHeight}
                 projectName={project.projectName}
                 isFullPage={true}
                 onChangeDefaultShape={(shape) =>
@@ -379,6 +536,18 @@ export default function App() {
                 }
                 onChangeCableColor={handleCableColorChange}
                 onChangeCableLineStyle={handleCableLineStyleChange}
+                onChangeShowGauge={(show) =>
+                  updateProject((prev) => ({ ...prev, showGaugeInDiagram: show }))
+                }
+                onChangeBadgeDimensions={(dims) =>
+                  updateProject((prev) => ({
+                    ...prev,
+                    badgeScale: dims.badgeScale,
+                    badgeWidth: dims.badgeWidth,
+                    badgeHeight: dims.badgeHeight,
+                  }))
+                }
+                onChangeCableBadgeDimensions={handleCableBadgeDimensionsChange}
                 onExportDiagramPDF={handleExportDiagramOnly}
               />
             </div>
@@ -430,6 +599,10 @@ export default function App() {
                 symbolScale={project.symbolScale || 0.85}
                 nodeScales={project.nodeScales || {}}
                 nodePositions={project.nodePositions || {}}
+                showGaugeInDiagram={project.showGaugeInDiagram !== false}
+                badgeScale={project.badgeScale ?? 1.0}
+                badgeWidth={project.badgeWidth}
+                badgeHeight={project.badgeHeight}
                 projectName={project.projectName}
                 isFullPage={false}
                 onChangeDefaultShape={(shape) =>
@@ -466,6 +639,18 @@ export default function App() {
                 }
                 onChangeCableColor={handleCableColorChange}
                 onChangeCableLineStyle={handleCableLineStyleChange}
+                onChangeShowGauge={(show) =>
+                  updateProject((prev) => ({ ...prev, showGaugeInDiagram: show }))
+                }
+                onChangeBadgeDimensions={(dims) =>
+                  updateProject((prev) => ({
+                    ...prev,
+                    badgeScale: dims.badgeScale,
+                    badgeWidth: dims.badgeWidth,
+                    badgeHeight: dims.badgeHeight,
+                  }))
+                }
+                onChangeCableBadgeDimensions={handleCableBadgeDimensionsChange}
                 onExportDiagramPDF={handleExportDiagramOnly}
               />
             </div>
@@ -487,6 +672,10 @@ export default function App() {
               symbolScale={project.symbolScale || 0.85}
               nodeScales={project.nodeScales || {}}
               nodePositions={project.nodePositions || {}}
+              showGaugeInDiagram={project.showGaugeInDiagram !== false}
+              badgeScale={project.badgeScale ?? 1.0}
+              badgeWidth={project.badgeWidth}
+              badgeHeight={project.badgeHeight}
               projectName={project.projectName}
               isFullPage={true}
               onChangeDefaultShape={(shape) =>
@@ -523,9 +712,48 @@ export default function App() {
               }
               onChangeCableColor={handleCableColorChange}
               onChangeCableLineStyle={handleCableLineStyleChange}
+              onChangeShowGauge={(show) =>
+                updateProject((prev) => ({ ...prev, showGaugeInDiagram: show }))
+              }
+              onChangeBadgeDimensions={(dims) =>
+                updateProject((prev) => ({
+                  ...prev,
+                  badgeScale: dims.badgeScale,
+                  badgeWidth: dims.badgeWidth,
+                  badgeHeight: dims.badgeHeight,
+                }))
+              }
+              onChangeCableBadgeDimensions={handleCableBadgeDimensionsChange}
               onExportDiagramPDF={handleExportDiagramOnly}
             />
           </div>
+        )}
+
+        {/* View 4: Projetos Salvos (Biblioteca Local de Projetos) */}
+        {activeView === 'projects' && (
+          <ProjectsManager
+            projects={savedProjects}
+            activeProjectId={project.id}
+            onOpenProject={handleOpenSavedProject}
+            onCreateNewProject={handleCreateNewProject}
+            onSaveCopyOfCurrent={handleSaveCopyOfCurrent}
+            onUpdateProjectMeta={handleUpdateSavedProjectMeta}
+            onDuplicateProject={handleDuplicateSavedProject}
+            onDeleteProject={handleDeleteSavedProject}
+            onExportProjectPDF={(proj) => {
+              if (proj.cables.length === 0) {
+                showToast('Este projeto não possui cabos cadastrados para exportar PDF.', 'info');
+                return;
+              }
+              exportProjectToPDF(proj);
+              showToast(`PDF do projeto "${proj.projectName || 'Projeto'}" gerado!`);
+            }}
+            onExportProjectJSON={(proj) => {
+              exportToJSON(proj);
+              showToast(`Backup JSON de "${proj.projectName || 'Projeto'}" exportado!`);
+            }}
+            onOpenImport={() => setIsImportModalOpen(true)}
+          />
         )}
       </main>
 

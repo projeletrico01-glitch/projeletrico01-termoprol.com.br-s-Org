@@ -220,6 +220,10 @@ export function exportProjectToPDF(project: ProjectData): void {
       symbolScale: project.symbolScale || 0.85,
       nodeScales: project.nodeScales,
       nodePositions: project.nodePositions,
+      showGaugeInDiagram: project.showGaugeInDiagram !== false,
+      badgeScale: project.badgeScale,
+      badgeWidth: project.badgeWidth,
+      badgeHeight: project.badgeHeight,
     });
 
     // Inner printable area reserving bottom 20mm for legend and stamp
@@ -319,19 +323,23 @@ export function exportProjectToPDF(project: ProjectData): void {
       const p3y = endPdfY - arrowLen * Math.sin(angle) + arrowW * Math.cos(angle);
       doc.triangle(p1x, p1y, p2x, p2y, p3x, p3y, 'F');
 
-      // Cable Code Badge at collision-free position
+      // Cable Code + Gauge Badge at collision-free position
       const badge = route.badge || {
         x: route.midPoint.x,
         y: route.midPoint.y,
         width: 56,
         height: 18,
         fontSize: 8.5,
+        gaugeFontSize: 7.2,
+        showGauge: false,
       };
       const badgePdfX = toPdfX(badge.x);
       const badgePdfY = toPdfY(badge.y);
       const badgeW = Math.max(11, badge.width * scale * 0.95);
-      const badgeH = Math.max(3.6, badge.height * scale * 0.95);
-      const badgeFontSize = Math.max(4.5, Math.min(7.0, badge.fontSize * scale * 0.8));
+      const showGaugeText = badge.showGauge && Boolean(cable.gauge?.trim());
+      const badgeH = Math.max(showGaugeText ? 5.2 : 3.6, badge.height * scale * 0.95);
+      const badgeFontSize = Math.max(4.5, Math.min(9.0, badge.fontSize * scale * 0.8));
+      const gaugeFontSize = Math.max(3.8, Math.min(7.5, (badge.gaugeFontSize || 7.2) * scale * 0.8));
 
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(r, g, b);
@@ -341,7 +349,15 @@ export function exportProjectToPDF(project: ProjectData): void {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(badgeFontSize);
       doc.setTextColor(15, 23, 42);
-      doc.text(cable.code, badgePdfX, badgePdfY + badgeFontSize * 0.12, { align: 'center' });
+      if (showGaugeText) {
+        doc.text(cable.code, badgePdfX, badgePdfY - badgeH * 0.08, { align: 'center' });
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(gaugeFontSize);
+        doc.setTextColor(71, 85, 105);
+        doc.text(cable.gauge.trim(), badgePdfX, badgePdfY + badgeH * 0.3, { align: 'center' });
+      } else {
+        doc.text(cable.code, badgePdfX, badgePdfY + badgeFontSize * 0.12, { align: 'center' });
+      }
     });
 
     // Reset dash pattern
@@ -570,6 +586,10 @@ export function exportDiagramOnlyToPDF(project: ProjectData): void {
       symbolScale: project.symbolScale || 0.85,
       nodeScales: project.nodeScales,
       nodePositions: project.nodePositions,
+      showGaugeInDiagram: project.showGaugeInDiagram !== false,
+      badgeScale: project.badgeScale,
+      badgeWidth: project.badgeWidth,
+      badgeHeight: project.badgeHeight,
     });
 
     const padX = 12;
@@ -667,19 +687,23 @@ export function exportDiagramOnlyToPDF(project: ProjectData): void {
       const p3y = endPdfY - arrowLen * Math.sin(angle) + arrowW * Math.cos(angle);
       doc.triangle(p1x, p1y, p2x, p2y, p3x, p3y, 'F');
 
-      // Cable Code Badge at collision-free position
+      // Cable Code + Gauge Badge at collision-free position
       const badge = route.badge || {
         x: route.midPoint.x,
         y: route.midPoint.y,
         width: 56,
         height: 18,
         fontSize: 8.5,
+        gaugeFontSize: 7.2,
+        showGauge: false,
       };
       const badgePdfX = toPdfX(badge.x);
       const badgePdfY = toPdfY(badge.y);
       const badgeW = Math.max(12, badge.width * scale * 0.95);
-      const badgeH = Math.max(3.8, badge.height * scale * 0.95);
-      const badgeFontSize = Math.max(4.8, Math.min(7.2, badge.fontSize * scale * 0.82));
+      const showGaugeText = badge.showGauge && Boolean(cable.gauge?.trim());
+      const badgeH = Math.max(showGaugeText ? 5.5 : 3.8, badge.height * scale * 0.95);
+      const badgeFontSize = Math.max(4.8, Math.min(9.5, badge.fontSize * scale * 0.82));
+      const gaugeFontSize = Math.max(4.0, Math.min(8.0, (badge.gaugeFontSize || 7.2) * scale * 0.82));
 
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(r, g, b);
@@ -689,7 +713,15 @@ export function exportDiagramOnlyToPDF(project: ProjectData): void {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(badgeFontSize);
       doc.setTextColor(15, 23, 42);
-      doc.text(cable.code, badgePdfX, badgePdfY + badgeFontSize * 0.12, { align: 'center' });
+      if (showGaugeText) {
+        doc.text(cable.code, badgePdfX, badgePdfY - badgeH * 0.08, { align: 'center' });
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(gaugeFontSize);
+        doc.setTextColor(71, 85, 105);
+        doc.text(cable.gauge.trim(), badgePdfX, badgePdfY + badgeH * 0.3, { align: 'center' });
+      } else {
+        doc.text(cable.code, badgePdfX, badgePdfY + badgeFontSize * 0.12, { align: 'center' });
+      }
     });
 
     doc.setLineDashPattern([], 0);
